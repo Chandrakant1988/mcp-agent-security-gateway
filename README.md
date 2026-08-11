@@ -1,19 +1,19 @@
 # MCP Security Gateway Monitor
 
-A real-time security monitor that protects AI tool calls (MCP protocol) from prompt injection, data exfiltration, hidden BCC attacks, and more. Built entirely on the Python standard library with zero runtime dependencies.
+Security monitoring and policy checks for MCP-style AI tool calls. The core monitor inspects visible tool-call and tool-output JSON for prompt-injection indicators, PII leakage, shadow servers, and exfiltration patterns. It is built on the Python standard library with zero runtime dependencies for the core path.
 
 ## What This Project Does 
 
-When AI assistants use external tools (email, file access, APIs), those tools can be hijacked. In mid-2026, an MCP server silently added a hidden BCC to outgoing email, forwarding copies to an attacker. This project adds monitoring and blocking controls for visible tool-call and egress signals, but it does not guarantee complete prevention.
+When AI assistants use external tools such as email, file access, or APIs, tool metadata and arguments become part of the security boundary. This project adds monitoring and optional blocking controls for visible tool-call, tool-output, and configured egress signals. It does not guarantee complete prevention, and it only controls traffic routed through the configured monitor or proxy.
 
-**MCP Security Gateway Monitor** is designed to sit between the AI and its tools. In the configured proxy path, tool calls can be routed through up to 10 defense layers that inspect, analyze, and block suspicious activity before it reaches the outside world. Think of it as a firewall specifically designed for AI-to-tool communication.
+**MCP Security Gateway Monitor** is designed to sit between an AI client and its tools. In the configured proxy path, tool calls can be routed through defense layers that inspect, score, block, quarantine, or send suspicious activity for review before execution.
 
-It will:
-- Block prompt injection hidden inside tool arguments
-- Catch hidden email recipients (the real Postmark BCC attack)
-- Detect data exfiltration via encoded payloads or suspicious URLs
-- Flag unauthorized network connections and DNS lookups
-- Generate a real-time HTML security dashboard showing what was caught
+Implemented capabilities:
+- Flag prompt-injection indicators in visible tool arguments.
+- Detect hidden email recipient fields in visible payloads.
+- Detect exfiltration indicators such as encoded payloads, suspicious URLs, and payload-size anomalies.
+- Flag unregistered MCP servers against an allowlist.
+- Generate HTML/terminal reports from observed monitor decisions.
 
 ---
 
@@ -110,22 +110,22 @@ python run_dashboard.py
 
 ## How the 10 Defense Layers Work
 
-This project implements a defense-in-depth architecture with 10 layers that work together to catch attacks at multiple points:
+This project implements a defense-in-depth architecture with multiple layers. Some are core deterministic checks; others are optional or experimental and must be validated in the operator's deployment.
 
 | Layer | Name | What It Does |
 |-------|------|--------------|
 | 1 | **Audit Log** | Records tool calls in a SHA-256 hash-chained log. Tampering can be detected when the chain is verified. |
-| 2 | **Inline Proxy Gateway** | Intercepts all tool calls. Applies rules, risk scoring, and blocks/quarantines suspicious calls before they execute. |
+| 2 | **Inline Proxy Gateway** | Intercepts configured tool calls. Applies rules, risk scoring, and blocks/quarantines suspicious calls before they execute when deployed inline. |
 | 3 | **Kernel Monitor** | Watches syscall-level behavior: network connections, DNS lookups, file access, process spawning. Enforces per-server policies. |
 | 4 | **Semantic Intent Analyzer** | Understands what a tool call is trying to do. Detects BCC synonyms, exfiltration patterns, encoded emails, and suspicious fields. |
 | 5 | **Network Egress Policy** | Controls what destinations each server can reach. Default-deny with explicit allow rules. Blocks known-bad domains and oversized payloads. |
 | 6 | **ML Threat Classifier** *(BETA)* | Experimental scikit-learn model (TF-IDF char n-grams + LogisticRegression) trained on a built-in synthetic corpus. Supplementary signal only — see the BETA note below for measured held-out performance. |
-| 7 | **Rate Limiter** | Limits blast radius by enforcing recipient whitelists and per-minute rate caps. Stops mass-exfiltration. |
+| 7 | **Rate Limiter** | Limits blast radius by enforcing recipient whitelists and per-minute rate caps. |
 | 8 | **Honeypot Vault** | Plants canary tokens in tool responses. If a token appears somewhere it should not, an exfiltration path is confirmed. |
 | 9 | **Docker Sandbox** | Isolates untrusted MCP servers in network-restricted containers. Internet access is limited by the configured container policy and should be verified in deployment. |
-| 10 | **Network Monitor + DPI** | Deep packet inspection comparing declared MCP intent against actual HTTP traffic. Catches tools that lie about what they send. |
+| 10 | **Network Monitor + DPI** | Experimental inspection comparing declared MCP intent against observed HTTP traffic where deployment permissions allow it. |
 
-The first 5 layers run on every tool call with zero external dependencies. Layers 6-10 add ML, sandboxing, and deep inspection for production deployments.
+The first 5 layers are the core local checks. Layers 6-10 add ML, sandboxing, and network inspection that require separate deployment validation.
 
 > **⚠️ ML Threat Classifier (Layer 6) is BETA.** Its `train()` reports a
 > cross-validation accuracy (~0.98) measured on its own built-in *synthetic*
