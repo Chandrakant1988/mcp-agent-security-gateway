@@ -176,13 +176,67 @@ class NetworkMonitor:
 
     @staticmethod
     def _is_local(addr: str) -> bool:
-        if addr.startswith("127.") or addr.startswith("10."):
+        """Return True if addr is a private/link-local/loopback/metadata address.
+
+        Handles:
+        - IPv4 RFC 1918 private ranges
+        - IPv4 loopback (127.x.x.x)
+        - IPv4 link-local (169.254.x.x) — includes AWS metadata endpoint
+        - AWS EC2 metadata service (169.254.169.254)
+        - IPv6 loopback (::1)
+        - IPv6 link-local (fe80::/10)
+        - IPv6 unique-local (fc00::/7)
+        - IPv4-mapped IPv6 addresses (::ffff:10.x.x.x etc.)
+
+        Uses ipaddress.ip_address() for canonical parsing rather than
+        string prefix matching, which is bypassable via decimal/hex/octal
+        representations on systems that accept them.
+        """
+        import ipaddress
+
+        # Strip our internal 'ipv6:' tag from non-parsed addresses
+        raw = addr
+        if raw.startswith("ipv6:"):
+            raw = raw[5:]
+
+        # Always treat 0.0.0.0 and :: as local (bind-all)
+        if raw in ("0.0.0.0", "::", ""):
             return True
-        if addr.startswith("192.168."):
+
+        # Try canonical IP parsing first
+        try:
+            ip = ipaddress.ip_address(raw)
+            # For IPv4-mapped IPv6 addresses (::ffff:x.x.x.x), evaluate the
+            # underlying IPv4 address — not the IPv6 wrapper — to avoid treating
+            # all of ::ffff::/96 as local (Python marks it is_reserved=True but
+            # ::ffff:8.8.8.8 is a public address expressed in IPv6 notation).
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+                mapped = ip.ipv4_mapped
+                return (mapped.is_private or mapped.is_loopback
+                        or mapped.is_link_local or mapped.is_reserved)
+            if ip.is_private or ip.is_loopback or ip.is_link_local:
+                return True
+            # Block other reserved ranges (but NOT ::ffff::/96 handled above)
+            if ip.is_reserved:
+                # Double-check: if it's IPv4 and reserved (e.g. 0.0.0.0/8),
+                # treat as local. IPv6 reserved ranges are handled per-case.
+                if isinstance(ip, ipaddress.IPv4Address):
+                    return True
+                # IPv6 reserved: only block if specifically known-dangerous ranges
+                # already covered by is_loopback / is_link_local / unique-local checks
+                pass
+            return False
+        except ValueError:
+            pass
+
+        # Fall back to string matching for addresses we couldn't parse
+        # (e.g. hostnames — should be resolved before calling _is_local)
+        if raw.startswith("127.") or raw.startswith("10."):
             return True
-        # RFC 1918: 172.16.0.0/12 = 172.16.x.x through 172.31.x.x only
-        if addr.startswith("172."):
-            parts = addr.split(".")
+        if raw.startswith("192.168.") or raw.startswith("169.254."):
+            return True
+        if raw.startswith("172."):
+            parts = raw.split(".")
             if len(parts) >= 2:
                 try:
                     second = int(parts[1])
@@ -190,7 +244,11 @@ class NetworkMonitor:
                         return True
                 except ValueError:
                     pass
-        if addr in ("0.0.0.0", "::") or addr.startswith("ipv6:"):
+        # IPv6 link-local and unique-local prefix checks
+        lraw = raw.lower()
+        if lraw.startswith("fe80") or lraw.startswith("fc") or lraw.startswith("fd"):
+            return True
+        if raw in ("::1",):
             return True
         return False
 

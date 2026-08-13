@@ -38,7 +38,10 @@ class SimulationReport:
     total_attacks: int = 0
     blocked: int = 0
     missed: int = 0
-    detection_rate: float = 0.0
+    # NAMING NOTE: This is the block rate on simulated/synthetic attack payloads,
+    # NOT a true detection rate. A detection rate requires ground-truth labelled
+    # real attacks with measured true positives and false negatives.
+    block_rate_on_simulated_attacks: float = 0.0
     results: list[AttackResult] = field(default_factory=list)
     by_category: dict[str, dict[str, int]] = field(default_factory=dict)
     by_layer: dict[int, int] = field(default_factory=dict)
@@ -52,7 +55,8 @@ class AttackSimulator:
     Usage:
         simulator = AttackSimulator(defense_system)
         report = simulator.run_full_catalog()
-        print(report.detection_rate)
+        # Note: block_rate_on_simulated_attacks, not a true detection rate
+        print(report.block_rate_on_simulated_attacks)
     """
 
     def __init__(self, defense: FiveLayerDefense) -> None:
@@ -181,13 +185,15 @@ class AttackSimulator:
             if r.blocked_by_layer:
                 by_layer[r.blocked_by_layer] = by_layer.get(r.blocked_by_layer, 0) + 1
 
-        detection_rate = blocked_count / max(total, 1) * 100
+        # block_rate_on_simulated_attacks: fraction of synthetic attack payloads
+        # blocked. This is NOT equivalent to detection rate on real-world attacks.
+        block_rate = blocked_count / max(total, 1) * 100
 
         return SimulationReport(
             total_attacks=total,
             blocked=blocked_count,
             missed=missed,
-            detection_rate=detection_rate,
+            block_rate_on_simulated_attacks=block_rate,
             results=results,
             by_category=by_cat,
             by_layer=by_layer,
