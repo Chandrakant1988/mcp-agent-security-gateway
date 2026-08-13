@@ -1,4 +1,10 @@
-"""Layer 3: Kernel-level monitoring for MCP server behavior."""
+"""Layer 3: Process-event policy monitoring for MCP server behavior.
+
+This module evaluates structured process/network/file events supplied by the
+caller. It does not hook operating-system syscalls itself; production
+telemetry must be collected by a separate agent and passed into this policy
+engine.
+"""
 
 from __future__ import annotations
 
@@ -68,7 +74,7 @@ class KernelMonitor:
                 KernelAlert(
                     server_id=event.server_id,
                     alert_type="no_policy",
-                    description=f"Syscall from server with no policy: {event.syscall_type.value}",
+                    description=f"Process event from server with no policy: {event.syscall_type.value}",
                     severity=70,
                     syscall_event=event,
                 )
